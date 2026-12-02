@@ -1,4 +1,4 @@
-const CACHE_NAME = 'afu-scale-pwa-v6';
+const CACHE_NAME = 'afu-scale-pwa-v7';
 const SHELL = ['./','./index.html','./styles.css','./app.js','./protocol.js','./bodycomp.js','./gitee.js','./manifest.json','./icon.svg'];
 self.addEventListener('install', event => event.waitUntil((async()=>{
   await (await caches.open(CACHE_NAME)).addAll(SHELL);
