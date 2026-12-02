@@ -18,6 +18,9 @@ let session = null, syncing = false, rawFrames = [];
 const PROBE_SERVICES = [0x181b,0x181d,0x1910,0xfee7,0xffe0,0xfff0,0xffa0,0xffc0,0xffd0,0xff00,0xfe95,0xfeb3,0xfef0,0xfce0,0xffcc,
   0xae00,0x1800,0x1801,0x180f,'0000fe00-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
 const PROPS = {read:1,write:1,writeWithoutResponse:1,notify:1,indicate:1};
+const APP_VERSION = 'v3';
+const withTimeout = (promise,ms,label) => Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error(label)),ms))]);
+function step(text) { $('guide').textContent=text; note(text); }
 function debug(entry) {
   rawFrames.push({at:new Date().toISOString(),...entry});
   if (rawFrames.length>80) rawFrames.shift();
@@ -162,21 +165,31 @@ async function connect(scanAll) {
     rawFrames=[]; $('log').textContent='等待蓝牙报文';
     s.device=await navigator.bluetooth.requestDevice({...(scanAll?{acceptAllDevices:true}:
       {filters:[{namePrefix:'AFU'},{services:[SERVICE_UUID]}]}),optionalServices:[SERVICE_UUID,DEVICE_INFO_SERVICE_UUID,...PROBE_SERVICES]});
-    debug({step:'已选择设备',name:s.device.name||'(无名称)'}); note('正在连接 '+(s.device.name||'设备')+'…');
+    debug({step:'已选择设备',name:s.device.name||'(无名称)'}); step('正在连接 '+(s.device.name||'设备')+'…（最多等 15 秒）');
     s.onDisconnect=()=>disconnected(s);
     s.device.addEventListener('gattserverdisconnected',s.onDisconnect);
-    const server=await s.device.gatt.connect();
-    debug({step:'蓝牙已连上，读取服务'}); note('已连上，正在读取秤的服务…');
+    let server;
+    for (let attempt=1; ; attempt++) {
+      try { server=await withTimeout(s.device.gatt.connect(),15000,'连接秤超时'); break; }
+      catch(e) {
+        debug({step:'连接失败',attempt,error:e.message});
+        try { s.device.gatt.disconnect(); } catch { /* Already closed. */ }
+        if (attempt>=2 || session!==s) throw Error(e.message+'：请彻底关闭阿福 App（后台也划掉），踩亮秤后立刻重试');
+        step('第一次没连上，自动重试…');
+      }
+    }
+    debug({step:'蓝牙已连上，读取服务'}); step('已连上，正在读取秤的服务…');
     s.listener=ev=>notification(s,ev.target.value,ev.target.uuid);
     let service=null;
-    try { service=await server.getPrimaryService(SERVICE_UUID); } catch { /* Probe below. */ }
+    try { service=await withTimeout(server.getPrimaryService(SERVICE_UUID),10000,'读取服务超时'); } catch(e) { debug({step:'没有 FFB0 服务',error:e.message}); }
     if (service) {
       s.notifyChars=[await service.getCharacteristic(NOTIFY_UUID)];
       try { s.writeChar=await service.getCharacteristic(WRITE_UUID); } catch { /* Read-only measurement. */ }
       debug({step:'找到已知服务 FFB0'});
     } else {
       // Unknown scale layout: list every visible service and subscribe to all notify/indicate characteristics.
-      const services=server.getPrimaryServices?await server.getPrimaryServices():[];
+      const services=server.getPrimaryServices?await withTimeout(server.getPrimaryServices(),10000,'读取服务列表超时'):[];
+      debug({step:'秤开放的服务',services:services.map(x=>x.uuid)});
       s.notifyChars=[];
       for (const sv of services) {
         const chars=await sv.getCharacteristics().catch(()=>[]);
@@ -199,7 +212,7 @@ async function connect(scanAll) {
     note('已连接，请赤脚站上秤；10 秒内没有读数请展开「原始蓝牙报文与排错」复制日志');
   } catch(e) {
     if (s.device?.gatt.connected) s.device.gatt.disconnect();
-    disconnected(s); note('蓝牙连接未完成：'+e.message);
+    disconnected(s); debug({step:'连接结束',error:e.message}); note('蓝牙连接未完成：'+e.message); $('guide').textContent='没连上：'+e.message;
   }
 }
 fill(config); drawMetrics(); renderHistory();
@@ -243,5 +256,11 @@ $('export').onclick=()=>{
 };
 window.addEventListener('online',()=>{if(configured()) void syncPendingRecords();});
 window.addEventListener('storage',ev=>{if(ev.key===RECORDS) renderHistory();});
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>note('离线缓存未就绪，请联网重新打开'));
+if ('serviceWorker' in navigator) {
+  const hadController=Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{ if (hadController) location.reload(); });
+  navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>note('离线缓存未就绪，请联网重新打开'));
+}
+$('log').textContent='等待蓝牙报文（网页版本 '+APP_VERSION+'）';
+$('version').textContent='网页版本 '+APP_VERSION;
 if (configured() && navigator.onLine && records().some(x=>x.status!=='synced')) void syncPendingRecords();
