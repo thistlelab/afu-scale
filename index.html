@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="./icon.svg"><link rel="manifest" href="./manifest.json"><link rel="stylesheet" href="./styles.css">
+<title>阿福体脂秤直连</title>
+</head>
+<body><main>
+<header><img src="./icon.svg" width="48" height="48" alt=""><div><h1>阿福体脂秤直连</h1>
+<div class="badges"><span class="badge" id="ble">蓝牙未连接</span><span class="badge" id="queue">未配置 Gitee</span></div></div></header>
+<p id="unsupported" class="notice" hidden>请在 Android Chrome 或 Edge 中通过 HTTPS 打开。微信内置浏览器不支持蓝牙直连。</p>
+<section class="card weigh"><div class="section-title"><h2>本次称重</h2><small>AFU-WL-TZ-A1</small></div>
+<div class="readout"><strong id="weight">--.-</strong> kg</div>
+<p id="guide" role="status">点击连接体脂秤，然后赤脚上秤</p>
+<button id="connect" class="primary">连接体脂秤并称重</button><button id="scan" class="link">找不到秤？扫描附近所有蓝牙设备</button>
+<button id="disconnect" hidden>断开连接</button>
+<div class="section-title metrics-title"><h3>身体指标</h3><span id="provenance" class="badge">等待测量</span></div>
+<dl id="metrics"></dl></section>
+<section class="card"><h2>称重记录</h2><div class="actions"><button id="sync">立即补传待同步记录</button><button id="export">导出本地 JSON</button></div>
+<div id="history"></div></section>
+<details class="card" id="settings"><summary>个人资料与 Gitee 同步配置</summary>
+<form id="form"><fieldset><legend>个人资料</legend><div class="fields">
+<label>身高 (cm)<input id="height" type="number" min="1" max="255" step="1"></label>
+<label>年龄<input id="age" type="number" min="1" max="120" step="1"></label>
+<label>性别<select id="sex"><option value="">请选择</option><option value="male">男</option><option value="female">女</option></select></label>
+<label>体脂校准偏移 (%)<input id="offset" type="number" step="any" value="0"></label>
+<label>单位<select id="unit"><option value="kg">kg</option></select></label></div></fieldset>
+<fieldset><legend>私有 Gitee 仓库</legend><div class="fields">
+<label>仓库所有者 (owner)<input id="owner" autocapitalize="none"></label>
+<label>仓库名称 (repo)<input id="repo" autocapitalize="none"></label>
+<label>分支<input id="branch" value="master" autocapitalize="none"></label>
+<label>访问令牌 (PAT)<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+</div><button type="button" id="show">显示令牌</button><p class="hint">仅保存在本机浏览器 localStorage，不会上传到任何第三方。令牌只用于请求你配置的 Gitee 仓库。</p></fieldset>
+<div class="actions"><button class="primary">保存配置</button><button type="button" id="test">测试 Gitee 连接</button></div></form>
+<label>配置串（不含令牌，可复制或粘贴）<textarea id="configText" rows="3" spellcheck="false"></textarea></label>
+<div class="actions"><button id="cfgExport">导出配置串</button><button id="cfgImport">导入配置串</button></div></details>
+<details class="card"><summary>原始蓝牙报文与排错</summary><pre id="log">等待蓝牙报文</pre>
+<div class="actions"><button id="copy">复制调试日志</button><button id="simulate">生成模拟记录（仅测上传链路）</button></div></details>
+<p id="notice" role="status" aria-live="polite"></p>
+</main><script type="module" src="./app.js"></script></body></html>

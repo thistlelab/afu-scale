@@ -1,0 +1,217 @@
+import {SERVICE_UUID, WRITE_UUID, NOTIFY_UUID, DEVICE_INFO_SERVICE_UUID, Scale27Protocol,
+  bytesToHex, normalizeImpedances, encodeTimeAndUserInfo27} from './protocol.js';
+import {estimateBodyComposition} from './bodycomp.js';
+import {formatChinaParts, testGiteeConnection, prepareUpload, sanitizeErrorMessage} from './gitee.js';
+
+const $ = id => document.getElementById(id);
+const RECORDS = 'afu_scale_records_v1', CONFIG = 'afu_scale_config_v1';
+const profileFields = ['height','age','sex','offset','unit'], destFields = ['owner','repo','branch','token'];
+const cfgFields = [...profileFields,...destFields];
+const metrics = [['BMI','bmi',''],['体脂率','body_fat_percent','%'],['肌肉量','muscle_mass_kg',' kg'],
+  ['水分率','water_percent','%'],['蛋白质','protein_percent','%'],['骨量','bone_mass_kg',' kg'],
+  ['骨骼肌','skeletal_muscle_percent','%'],['阻抗','resistance_ohm',' Ω']];
+const note = msg => { $('notice').textContent = msg; };
+const records = () => JSON.parse(localStorage.getItem(RECORDS) || '[]');
+let config = JSON.parse(localStorage.getItem(CONFIG) || '{}');
+let session = null, syncing = false, rawFrames = [];
+
+function fill(values) {
+  for (const key of cfgFields) if (values[key] !== undefined) $(key).value = values[key];
+}
+const formData = () => Object.fromEntries(cfgFields.map(k=>[k,$(k).value.trim()]));
+const configured = () => Boolean(config.owner && config.repo && config.token);
+function profile(c) {
+  const height = Number(c.height), age = Number(c.age), calibrationOffset = Number(c.offset || 0);
+  if (!(Number.isInteger(height) && height > 0 && height <= 255 && Number.isInteger(age) && age > 0 && age <= 120 &&
+    ['male','female'].includes(c.sex) && Number.isFinite(calibrationOffset))) return null;
+  return {height,age,sex:c.sex,unit:'kg',calibrationOffset};
+}
+function drawMetrics(values={}) {
+  $('metrics').replaceChildren(...metrics.map(([label,key,unit])=>{
+    const box=document.createElement('div'), dt=document.createElement('dt'), dd=document.createElement('dd');
+    dt.textContent=label; dd.textContent=values[key] == null ? '—' : values[key]+unit;
+    box.append(dt,dd); return box;
+  }));
+}
+function persist(rows) { localStorage.setItem(RECORDS,JSON.stringify(rows)); renderHistory(); }
+function renderHistory() {
+  const rows=records(), pending=rows.filter(x=>x.status !== 'synced').length;
+  $('queue').textContent=!configured()?'未配置 Gitee':pending?'待补传 '+pending+' 条':'已同步';
+  $('history').replaceChildren(...rows.slice(0,30).map(({record:r,status})=>{
+    const row=document.createElement('div'), info=document.createElement('div'), sub=document.createElement('small');
+    row.className='history-row';
+    info.textContent=r.measured_at.slice(0,19).replace('T',' ')+' · '+r.raw.weight_kg+' kg';
+    const c=r.composition || {};
+    sub.textContent='体脂 '+(c.body_fat_percent ?? '—')+' % · 阻抗 '+(c.resistance_ohm ?? '—')+' Ω · '+
+      (r.simulated?'模拟 · ':'')+({synced:'已同步',failed:'同步失败',pending:'待同步'}[status] || '待同步');
+    info.append(document.createElement('br'),sub);
+    const del=document.createElement('button'); del.textContent='删除';
+    del.onclick=()=>{if(confirm('删除手机上的这条记录？云端副本会保留。')) persist(records().filter(x=>x.record.record_id!==r.record_id));};
+    row.append(info,del); return row;
+  }));
+  if (!rows.length) $('history').textContent='还没有称重记录';
+}
+function mark(id,status) {
+  const rows=records(), item=rows.find(x=>x.record.record_id===id);
+  if (item) { item.status=status; persist(rows); }
+}
+async function syncPendingRecords() {
+  if (syncing) return;
+  if (!configured()) { note('请先保存 Gitee 配置'); return; }
+  syncing=true; $('sync').disabled=true;
+  const attempted=new Set(), dest=config;
+  try {
+    if (!records().some(x=>x.status!=='synced')) { note('所有记录已同步'); return; }
+    const upload=await prepareUpload(dest);
+    while (dest === config) {
+      const item=records().find(x=>x.status!=='synced' && !attempted.has(x.record.record_id));
+      if (!item) break;
+      const id=item.record.record_id;
+      attempted.add(id);
+      try { await upload(item.record); mark(id,'synced'); }
+      catch(e) { mark(id,'failed'); throw e; }
+    }
+    note('本次补传完成');
+  } catch(e) { note('补传暂停：'+sanitizeErrorMessage(e.message,dest.token)); }
+  finally { syncing=false; $('sync').disabled=false; renderHistory(); }
+}
+function saveRecord(weight, adcs, impedances, user, deviceName, simulated=false) {
+  const composition=user ? estimateBodyComposition({weightKg:weight,heightCm:user.height,age:user.age,sex:user.sex,
+    calibrationOffset:user.calibrationOffset,impedances}) : null;
+  const record={schema_version:1,record_id:crypto.randomUUID(),measured_at:formatChinaParts(Date.now()).iso,
+    device_name:deviceName,simulated,calibration_offset:user?.calibrationOffset ?? 0,
+    raw:{weight_kg:weight,adcs,impedances,has_impedance:impedances.length>0},composition};
+  persist([{record,status:'pending'},...records()]);
+  $('weight').textContent=String(weight);
+  drawMetrics({...composition,resistance_ohm:composition?.resistance_ohm ?? impedances.find(r=>r>=100 && r<=1500)});
+  $('provenance').textContent=composition?.has_impedance?'来自本地 BIA 阻抗估算':
+    !impedances.length?'仅体重，未测到阻抗':!user?'收到阻抗，未填写资料':'无有效阻抗，仅 BMI 估算';
+  $('guide').textContent=simulated?'模拟记录已保存':user?'已保存，可下秤。下次称重请重新连接。':'体重已保存。填写个人资料后，下次可估算身体指标。';
+  if (configured()) void syncPendingRecords();
+}
+function finish(s, weight=s.lastStableWeight, adcs=[], impedances=[]) {
+  if (s.finalizedForSession || !(weight>0)) return;
+  clearTimeout(s.fallbackTimer);
+  try {
+    saveRecord(weight,adcs,impedances,s.user,s.device.name || 'AFU-WL');
+    s.finalizedForSession=true;
+  } catch { note('记录保存失败，请检查浏览器存储空间或导出已有记录。'); }
+}
+function disconnected(s) {
+  if (session!==s) return;
+  s.notify?.removeEventListener('characteristicvaluechanged',s.listener);
+  s.device?.removeEventListener('gattserverdisconnected',s.onDisconnect);
+  clearTimeout(s.fallbackTimer);
+  finish(s); session=null;
+  $('ble').textContent='蓝牙未连接'; $('disconnect').hidden=true;
+  $('connect').disabled=$('scan').disabled=!navigator.bluetooth;
+  if (!s.finalizedForSession) $('guide').textContent='未完成称重，请唤醒秤后重新连接';
+}
+function notification(s, value) {
+  if (s!==session) return;
+  const bytes=new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
+  const parsed=s.protocol.feed(bytes);
+  rawFrames.push({at:new Date().toISOString(),hex:bytesToHex(bytes),parser:parsed.parser,status:parsed.status,events:parsed.events});
+  if (rawFrames.length>60) rawFrames.shift();
+  $('log').textContent=rawFrames.map(x=>JSON.stringify(x)).join('\n');
+  if (bytes.length<20 && parsed.status==='imperfect' && s.protocol._packets[0]?.length<20) s.protocol=new Scale27Protocol();
+  if (bytes[0]===0xac && bytes.length>=20 && !(bytes[1]&128) && !s.wroteProfile && s.user && s.writeChar) {
+    s.wroteProfile=true;
+    void (async()=>{
+      try {
+        const data=encodeTimeAndUserInfo27({...s.user,deviceType:bytes[1]});
+        const w=s.writeChar;
+        if (w.properties.write && w.writeValueWithResponse) await w.writeValueWithResponse(data);
+        else if (w.properties.writeWithoutResponse && w.writeValueWithoutResponse) await w.writeValueWithoutResponse(data);
+        else await w.writeValue(data);
+      } catch { note('个人资料未写入秤，仍可记录体重'); }
+    })();
+  }
+  for (const e of parsed.events) {
+    if (s.finalizedForSession) break;
+    if (e.kind==='weight' && e.weight_kg>0) {
+      $('weight').textContent=String(e.weight_kg);
+      if (e.stable) {
+        s.lastStableWeight=e.weight_kg;
+        $('guide').textContent='体重已锁定，请继续赤脚站立 3~5 秒测体脂…';
+        s.fallbackTimer ??= setTimeout(()=>finish(s),6000);
+      }
+    }
+    if (e.kind==='adc' && e.adcs.length) {
+      const weight=e.weight_kg || s.lastStableWeight;
+      if (weight>0) finish(s,weight,e.adcs,normalizeImpedances(e.adcs,weight));
+    }
+  }
+}
+async function connect(scanAll) {
+  if (session) return;
+  const s={protocol:new Scale27Protocol(),wroteProfile:false,lastStableWeight:null,finalizedForSession:false,
+    fallbackTimer:null,user:profile(config)};
+  session=s;
+  $('connect').disabled=$('scan').disabled=true;
+  try {
+    s.device=await navigator.bluetooth.requestDevice({...(scanAll?{acceptAllDevices:true}:
+      {filters:[{namePrefix:'AFU-WL'},{services:[SERVICE_UUID]}]}),optionalServices:[SERVICE_UUID,DEVICE_INFO_SERVICE_UUID]});
+    s.onDisconnect=()=>disconnected(s);
+    s.device.addEventListener('gattserverdisconnected',s.onDisconnect);
+    const server=await s.device.gatt.connect();
+    const service=await server.getPrimaryService(SERVICE_UUID);
+    s.notify=await service.getCharacteristic(NOTIFY_UUID);
+    try { s.writeChar=await service.getCharacteristic(WRITE_UUID); } catch { /* Read-only measurement. */ }
+    if (session!==s) return;
+    s.listener=ev=>notification(s,ev.target.value);
+    rawFrames=[]; $('log').textContent='等待蓝牙报文';
+    $('weight').textContent='--.-'; drawMetrics(); $('provenance').textContent='等待测量';
+    $('guide').textContent='请赤脚站稳，等待体重锁定';
+    s.notify.addEventListener('characteristicvaluechanged',s.listener);
+    await s.notify.startNotifications();
+    if (session!==s) return;
+    $('ble').textContent='蓝牙已连接'; $('disconnect').hidden=false;
+  } catch(e) {
+    if (s.device?.gatt.connected) s.device.gatt.disconnect();
+    disconnected(s); note('蓝牙连接未完成：'+e.message);
+  }
+}
+fill(config); drawMetrics(); renderHistory();
+$('unsupported').hidden=Boolean(navigator.bluetooth);
+$('connect').disabled=$('scan').disabled=!navigator.bluetooth;
+$('connect').onclick=()=>connect(false); $('scan').onclick=()=>connect(true);
+$('disconnect').onclick=()=>session?.device.gatt.disconnect();
+$('sync').onclick=syncPendingRecords;
+$('form').onsubmit=e=>{
+  e.preventDefault(); const values=formData();
+  localStorage.setItem(CONFIG,JSON.stringify(values)); config=values; renderHistory(); note('配置已保存');
+};
+$('show').onclick=()=>{
+  const hidden=$('token').type==='password'; $('token').type=hidden?'text':'password';
+  $('show').textContent=hidden?'隐藏令牌':'显示令牌';
+};
+$('test').onclick=async()=>{
+  const result=await testGiteeConnection(formData());
+  note(result.error || result.warning || '私有仓库连接成功，默认分支 '+result.defaultBranch);
+};
+$('cfgExport').onclick=()=>{
+  const {token,...shareable}=formData();
+  $('configText').value=JSON.stringify(shareable); $('configText').select(); note('配置串已生成，复制后请妥善保管');
+};
+$('cfgImport').onclick=()=>{
+  try {
+    const values=JSON.parse($('configText').value);
+    if (!values || typeof values!=='object' || Array.isArray(values)) throw Error();
+    fill(Object.fromEntries(cfgFields.filter(k=>k!=='token' && ['string','number'].includes(typeof values[k])).map(k=>[k,values[k]])));
+    note('配置已填入，请检查令牌并保存');
+  } catch { note('配置串不是有效的 JSON 对象'); }
+};
+$('copy').onclick=async()=>{
+  try { await navigator.clipboard.writeText(rawFrames.map(x=>JSON.stringify(x)).join('\n')); note('调试日志已复制'); }
+  catch { note('请长按调试日志复制'); }
+};
+$('simulate').onclick=()=>saveRecord(70,[510],[510],profile(config),'模拟秤',true);
+$('export').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(records().map(x=>x.record),null,2)],{type:'application/json'}));
+  const link=document.createElement('a'); link.href=url; link.download='afu-scale-local.json'; link.click(); setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
+window.addEventListener('online',()=>{if(configured()) void syncPendingRecords();});
+window.addEventListener('storage',ev=>{if(ev.key===RECORDS) renderHistory();});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>note('离线缓存未就绪，请联网重新打开'));
+if (configured() && navigator.onLine && records().some(x=>x.status!=='synced')) void syncPendingRecords();
