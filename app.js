@@ -18,7 +18,7 @@ let session = null, syncing = false, rawFrames = [];
 const PROBE_SERVICES = [0x181b,0x181d,0x1910,0xfee7,0xffe0,0xfff0,0xffa0,0xffc0,0xffd0,0xff00,0xfe95,0xfeb3,0xfef0,0xfce0,0xffcc,
   0xae00,0x1800,0x1801,0x180f,'0000fe00-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
 const PROPS = {read:1,write:1,writeWithoutResponse:1,notify:1,indicate:1};
-const APP_VERSION = 'v7';
+const APP_VERSION = 'v8';
 const withTimeout = (promise,ms,label) => Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error(label)),ms))]);
 function step(text) { $('guide').textContent=text; note(text); }
 function debug(entry) {
@@ -98,7 +98,7 @@ function saveRecord(weight, adcs, impedances, user, deviceName, simulated=false)
   drawMetrics({...composition,resistance_ohm:composition?.resistance_ohm ?? impedances.find(r=>r>=100 && r<=1500)});
   $('provenance').textContent=composition?.has_impedance?'来自本地 BIA 阻抗估算':
     !impedances.length?'仅体重，未测到阻抗':!user?'收到阻抗，未填写资料':'无有效阻抗，仅 BMI 估算';
-  $('guide').textContent=simulated?'模拟记录已保存':user?'已保存，可下秤。下次称重请重新连接。':'体重已保存。填写个人资料后，下次可估算身体指标。';
+  $('guide').textContent=simulated?'模拟记录已保存':!user?'体重已保存。填写个人资料后，下次可估算身体指标。':impedances.some(v=>v>0)?'✅ 体重和体脂都已保存，可以下秤了':'⚠️ 只保存了体重，没测到体脂（下次请赤脚、站稳别动）';
   if (configured()) void syncPendingRecords();
 }
 function finish(s, weight=s.lastStableWeight, adcs=[], impedances=[]) {
@@ -142,6 +142,10 @@ function notification(s, value, uuid) {
     })();
   }
   for (const e of parsed.events) {
+    if (!s.finalizedForSession && s.lastStableWeight && e.kind==='weight' && e.weight_kg<2) {
+      finish(s); // Stepped off before impedance arrived: keep the locked weight.
+      continue;
+    }
     if (s.finalizedForSession && e.kind==='weight' && e.weight_kg<2) {
       // Stepped off while the link stays up: arm for the next weighing.
       s.finalizedForSession=false; s.lastStableWeight=null; clearTimeout(s.fallbackTimer); s.fallbackTimer=null;
@@ -153,8 +157,8 @@ function notification(s, value, uuid) {
       $('weight').textContent=String(e.weight_kg);
       if (e.stable) {
         s.lastStableWeight=e.weight_kg;
-        $('guide').textContent='体重已锁定，继续赤脚站着别动，正在测体脂（最多约 15 秒）…';
-        s.fallbackTimer ??= setTimeout(()=>finish(s),15000);
+        $('guide').textContent='体重已锁定，继续赤脚站着别动，体脂出来后会提示「已保存」…';
+        s.fallbackTimer ??= setTimeout(()=>finish(s),60000);
       }
     }
     // All-zero ADC frames mean the impedance measurement is still running (or no bare feet); keep waiting.
