@@ -18,7 +18,7 @@ let session = null, syncing = false, rawFrames = [];
 const PROBE_SERVICES = [0x181b,0x181d,0x1910,0xfee7,0xffe0,0xfff0,0xffa0,0xffc0,0xffd0,0xff00,0xfe95,0xfeb3,0xfef0,0xfce0,0xffcc,
   0xae00,0x1800,0x1801,0x180f,'0000fe00-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
 const PROPS = {read:1,write:1,writeWithoutResponse:1,notify:1,indicate:1};
-const APP_VERSION = 'v4';
+const APP_VERSION = 'v5';
 const withTimeout = (promise,ms,label) => Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error(label)),ms))]);
 function step(text) { $('guide').textContent=text; note(text); }
 function debug(entry) {
@@ -117,7 +117,9 @@ function disconnected(s) {
   finish(s); session=null;
   $('ble').textContent='蓝牙未连接'; $('disconnect').hidden=true;
   $('connect').disabled=$('scan').disabled=!navigator.bluetooth;
+  if (s.auto && !s.connected) return;
   if (!s.finalizedForSession) $('guide').textContent='未完成称重，请唤醒秤后重新连接';
+  setTimeout(showWaiting,4000);
 }
 function notification(s, value, uuid) {
   if (s!==session) return;
@@ -155,30 +157,32 @@ function notification(s, value, uuid) {
     }
   }
 }
-async function connect(scanAll) {
+async function connect(scanAll, knownDevice=null, auto=false) {
   if (session) return;
   const s={protocol:new Scale27Protocol(),wroteProfile:false,lastStableWeight:null,finalizedForSession:false,
-    fallbackTimer:null,user:profile(config)};
+    fallbackTimer:null,user:profile(config),auto};
   session=s;
   $('connect').disabled=$('scan').disabled=true;
   try {
-    rawFrames=[]; $('log').textContent='等待蓝牙报文';
-    s.device=await navigator.bluetooth.requestDevice({...(scanAll?{acceptAllDevices:true}:
+    if (!auto) { rawFrames=[]; $('log').textContent='等待蓝牙报文'; }
+    s.device=knownDevice || await navigator.bluetooth.requestDevice({...(scanAll?{acceptAllDevices:true}:
       {filters:[{namePrefix:'AFU'},{services:[SERVICE_UUID]}]}),optionalServices:[SERVICE_UUID,DEVICE_INFO_SERVICE_UUID,...PROBE_SERVICES]});
-    debug({step:'已选择设备',name:s.device.name||'(无名称)'}); step('正在连接 '+(s.device.name||'设备')+'…（最多等 15 秒）');
+    if (!auto) { debug({step:'已选择设备',name:s.device.name||'(无名称)'}); step('正在连接 '+(s.device.name||'设备')+'…（最多等 15 秒）'); }
     s.onDisconnect=()=>disconnected(s);
     s.device.addEventListener('gattserverdisconnected',s.onDisconnect);
     let server;
     for (let attempt=1; ; attempt++) {
-      try { server=await withTimeout(s.device.gatt.connect(),15000,'连接秤超时'); break; }
+      try { server=await withTimeout(s.device.gatt.connect(),auto?6000:15000,'连接秤超时'); break; }
       catch(e) {
+        if (auto) throw e;
         debug({step:'连接失败',attempt,error:e.message});
         try { s.device.gatt.disconnect(); } catch { /* Already closed. */ }
         if (attempt>=2 || session!==s) throw Error(e.message+'：请彻底关闭阿福 App（后台也划掉），踩亮秤后立刻重试');
         step('第一次没连上，自动重试…');
       }
     }
-    debug({step:'蓝牙已连上，读取服务'}); step('已连上，正在读取秤的服务…');
+    if (auto) { rawFrames=[]; debug({step:'自动连上秤',name:s.device.name||''}); }
+    s.connected=true; debug({step:'蓝牙已连上，读取服务'}); step('已连上，正在读取秤的服务…');
     s.listener=ev=>notification(s,ev.target.value,ev.target.uuid);
     let service=null;
     try { service=await withTimeout(server.getPrimaryService(SERVICE_UUID),10000,'读取服务超时'); } catch(e) { debug({step:'没有 FFB0 服务',error:e.message}); }
@@ -209,13 +213,45 @@ async function connect(scanAll) {
     s.notify=s.notifyChars[0];
     if (session!==s) return;
     $('ble').textContent='蓝牙已连接'; $('disconnect').hidden=false;
-    note('已连接，请赤脚站上秤；10 秒内没有读数请展开「原始蓝牙报文与排错」复制日志');
+    note('已连接，请赤脚站稳；10 秒内没有读数请展开「原始蓝牙报文与排错」复制日志');
+    remember(s.device);
   } catch(e) {
-    if (s.device?.gatt.connected) s.device.gatt.disconnect();
-    disconnected(s); debug({step:'连接结束',error:e.message}); note('蓝牙连接未完成：'+e.message); $('guide').textContent='没连上：'+e.message;
+    try { if (s.device?.gatt.connected) s.device.gatt.disconnect(); } catch { /* Closed. */ }
+    disconnected(s);
+    if (auto && !s.connected) { showWaiting(); return; }
+    debug({step:'连接结束',error:e.message}); note('蓝牙连接未完成：'+e.message); $('guide').textContent='没连上：'+e.message;
   }
 }
-fill(config); drawMetrics(); renderHistory();
+// Auto-connect: after the scale is picked once, keep trying it whenever the page is visible.
+let autoDevice=null, autoTimer=null, watching=false;
+function showWaiting() {
+  if (!autoDevice || session) return;
+  $('ble').textContent='自动等待秤'; $('guide').textContent='已记住秤：直接赤脚站上去，秤一亮就会自动连接';
+}
+function remember(device) {
+  if (!device || autoDevice===device) return;
+  autoDevice=device;
+  if (device.watchAdvertisements && !watching) {
+    device.addEventListener('advertisementreceived',()=>{ if (!session && document.visibilityState==='visible') void connect(false,device,true); });
+    device.watchAdvertisements().then(()=>{ watching=true; }).catch(e=>debug({auto:'无法监听广播，改用定时重试',error:e.message}));
+  }
+  autoLoop();
+}
+function autoLoop() {
+  clearTimeout(autoTimer);
+  autoTimer=setTimeout(async()=>{
+    if (autoDevice && !session && document.visibilityState==='visible') await connect(false,autoDevice,true);
+    autoLoop();
+  },watching?5000:1500);
+}
+async function restoreRememberedScale() {
+  if (!navigator.bluetooth?.getDevices) return;
+  try {
+    const known=(await navigator.bluetooth.getDevices()).find(d=>(d.name||'').startsWith('AFU'));
+    if (known) { remember(known); showWaiting(); }
+  } catch { /* Permission backend unavailable: manual connect once per page load. */ }
+}
+fill(config); drawMetrics(); renderHistory(); void restoreRememberedScale();
 $('unsupported').hidden=Boolean(navigator.bluetooth);
 $('connect').disabled=$('scan').disabled=!navigator.bluetooth;
 $('connect').onclick=()=>connect(false); $('scan').onclick=()=>connect(true);
