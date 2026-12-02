@@ -14,6 +14,15 @@ const note = msg => { $('notice').textContent = msg; };
 const records = () => JSON.parse(localStorage.getItem(RECORDS) || '[]');
 let config = JSON.parse(localStorage.getItem(CONFIG) || '{}');
 let session = null, syncing = false, rawFrames = [];
+// Common vendor/standard scale services; Web Bluetooth hides any service not listed here.
+const PROBE_SERVICES = [0x181b,0x181d,0x1910,0xfee7,0xffe0,0xfff0,0xffa0,0xffc0,0xffd0,0xff00,0xfe95,0xfeb3,0xfef0,0xfce0,0xffcc,
+  0xae00,0x1800,0x1801,0x180f,'0000fe00-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
+const PROPS = {read:1,write:1,writeWithoutResponse:1,notify:1,indicate:1};
+function debug(entry) {
+  rawFrames.push({at:new Date().toISOString(),...entry});
+  if (rawFrames.length>80) rawFrames.shift();
+  $('log').textContent=rawFrames.map(x=>JSON.stringify(x)).join('\n');
+}
 
 function fill(values) {
   for (const key of cfgFields) if (values[key] !== undefined) $(key).value = values[key];
@@ -99,7 +108,7 @@ function finish(s, weight=s.lastStableWeight, adcs=[], impedances=[]) {
 }
 function disconnected(s) {
   if (session!==s) return;
-  s.notify?.removeEventListener('characteristicvaluechanged',s.listener);
+  for (const c of s.notifyChars||[]) c.removeEventListener('characteristicvaluechanged',s.listener);
   s.device?.removeEventListener('gattserverdisconnected',s.onDisconnect);
   clearTimeout(s.fallbackTimer);
   finish(s); session=null;
@@ -107,12 +116,12 @@ function disconnected(s) {
   $('connect').disabled=$('scan').disabled=!navigator.bluetooth;
   if (!s.finalizedForSession) $('guide').textContent='未完成称重，请唤醒秤后重新连接';
 }
-function notification(s, value) {
+function notification(s, value, uuid) {
   if (s!==session) return;
   const bytes=new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
   const parsed=s.protocol.feed(bytes);
-  rawFrames.push({at:new Date().toISOString(),hex:bytesToHex(bytes),parser:parsed.parser,status:parsed.status,events:parsed.events});
-  if (rawFrames.length>60) rawFrames.shift();
+  rawFrames.push({at:new Date().toISOString(),ch:(uuid||'').slice(4,8),hex:bytesToHex(bytes),parser:parsed.parser,status:parsed.status,events:parsed.events});
+  if (rawFrames.length>80) rawFrames.shift();
   $('log').textContent=rawFrames.map(x=>JSON.stringify(x)).join('\n');
   if (bytes.length<20 && parsed.status==='imperfect' && s.protocol._packets[0]?.length<20) s.protocol=new Scale27Protocol();
   if (bytes[0]===0xac && bytes.length>=20 && !(bytes[1]&128) && !s.wroteProfile && s.user && s.writeChar) {
@@ -150,23 +159,44 @@ async function connect(scanAll) {
   session=s;
   $('connect').disabled=$('scan').disabled=true;
   try {
+    rawFrames=[]; $('log').textContent='等待蓝牙报文';
     s.device=await navigator.bluetooth.requestDevice({...(scanAll?{acceptAllDevices:true}:
-      {filters:[{namePrefix:'AFU-WL'},{services:[SERVICE_UUID]}]}),optionalServices:[SERVICE_UUID,DEVICE_INFO_SERVICE_UUID]});
+      {filters:[{namePrefix:'AFU'},{services:[SERVICE_UUID]}]}),optionalServices:[SERVICE_UUID,DEVICE_INFO_SERVICE_UUID,...PROBE_SERVICES]});
+    debug({step:'已选择设备',name:s.device.name||'(无名称)'}); note('正在连接 '+(s.device.name||'设备')+'…');
     s.onDisconnect=()=>disconnected(s);
     s.device.addEventListener('gattserverdisconnected',s.onDisconnect);
     const server=await s.device.gatt.connect();
-    const service=await server.getPrimaryService(SERVICE_UUID);
-    s.notify=await service.getCharacteristic(NOTIFY_UUID);
-    try { s.writeChar=await service.getCharacteristic(WRITE_UUID); } catch { /* Read-only measurement. */ }
+    debug({step:'蓝牙已连上，读取服务'}); note('已连上，正在读取秤的服务…');
+    s.listener=ev=>notification(s,ev.target.value,ev.target.uuid);
+    let service=null;
+    try { service=await server.getPrimaryService(SERVICE_UUID); } catch { /* Probe below. */ }
+    if (service) {
+      s.notifyChars=[await service.getCharacteristic(NOTIFY_UUID)];
+      try { s.writeChar=await service.getCharacteristic(WRITE_UUID); } catch { /* Read-only measurement. */ }
+      debug({step:'找到已知服务 FFB0'});
+    } else {
+      // Unknown scale layout: list every visible service and subscribe to all notify/indicate characteristics.
+      const services=server.getPrimaryServices?await server.getPrimaryServices():[];
+      s.notifyChars=[];
+      for (const sv of services) {
+        const chars=await sv.getCharacteristics().catch(()=>[]);
+        debug({service:sv.uuid,chars:chars.map(c=>({uuid:c.uuid,props:Object.keys(PROPS).filter(k=>c.properties[k])}))});
+        for (const c of chars) if (c.properties.notify||c.properties.indicate) s.notifyChars.push(c);
+      }
+      if (!s.notifyChars.length) throw Error('秤没有可订阅的数据通道（已把服务列表写入调试日志，请复制发给助手）');
+      debug({step:'未找到 FFB0，改为监听全部通知通道',count:s.notifyChars.length});
+    }
     if (session!==s) return;
-    s.listener=ev=>notification(s,ev.target.value);
-    rawFrames=[]; $('log').textContent='等待蓝牙报文';
     $('weight').textContent='--.-'; drawMetrics(); $('provenance').textContent='等待测量';
     $('guide').textContent='请赤脚站稳，等待体重锁定';
-    s.notify.addEventListener('characteristicvaluechanged',s.listener);
-    await s.notify.startNotifications();
+    for (const c of s.notifyChars) {
+      c.addEventListener('characteristicvaluechanged',s.listener);
+      try { await c.startNotifications(); } catch(e) { debug({subscribeFailed:c.uuid,error:e.message}); }
+    }
+    s.notify=s.notifyChars[0];
     if (session!==s) return;
     $('ble').textContent='蓝牙已连接'; $('disconnect').hidden=false;
+    note('已连接，请赤脚站上秤；10 秒内没有读数请展开「原始蓝牙报文与排错」复制日志');
   } catch(e) {
     if (s.device?.gatt.connected) s.device.gatt.disconnect();
     disconnected(s); note('蓝牙连接未完成：'+e.message);
