@@ -18,7 +18,7 @@ let session = null, syncing = false, rawFrames = [];
 const PROBE_SERVICES = [0x181b,0x181d,0x1910,0xfee7,0xffe0,0xfff0,0xffa0,0xffc0,0xffd0,0xff00,0xfe95,0xfeb3,0xfef0,0xfce0,0xffcc,
   0xae00,0x1800,0x1801,0x180f,'0000fe00-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
 const PROPS = {read:1,write:1,writeWithoutResponse:1,notify:1,indicate:1};
-const APP_VERSION = 'v3';
+const APP_VERSION = 'v4';
 const withTimeout = (promise,ms,label) => Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error(label)),ms))]);
 function step(text) { $('guide').textContent=text; note(text); }
 function debug(entry) {
@@ -241,8 +241,12 @@ $('cfgImport').onclick=()=>{
   try {
     const values=JSON.parse($('configText').value);
     if (!values || typeof values!=='object' || Array.isArray(values)) throw Error();
-    fill(Object.fromEntries(cfgFields.filter(k=>k!=='token' && ['string','number'].includes(typeof values[k])).map(k=>[k,values[k]])));
-    note('配置已填入，请检查令牌并保存');
+    const picked=Object.fromEntries(cfgFields.filter(k=>['string','number'].includes(typeof values[k])).map(k=>[k,String(values[k])]));
+    fill(picked);
+    if (picked.token && picked.owner && picked.repo) {
+      const merged={...formData(),...picked}; localStorage.setItem(CONFIG,JSON.stringify(merged)); config=merged; renderHistory();
+      $('configText').value=''; note('配置已导入并保存（含令牌），可以点「测试 Gitee 连接」确认');
+    } else note('配置已填入，请补填令牌后点「保存配置」');
   } catch { note('配置串不是有效的 JSON 对象'); }
 };
 $('copy').onclick=async()=>{
