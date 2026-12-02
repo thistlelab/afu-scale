@@ -18,7 +18,7 @@ let session = null, syncing = false, rawFrames = [];
 const PROBE_SERVICES = [0x181b,0x181d,0x1910,0xfee7,0xffe0,0xfff0,0xffa0,0xffc0,0xffd0,0xff00,0xfe95,0xfeb3,0xfef0,0xfce0,0xffcc,
   0xae00,0x1800,0x1801,0x180f,'0000fe00-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
 const PROPS = {read:1,write:1,writeWithoutResponse:1,notify:1,indicate:1};
-const APP_VERSION = 'v5';
+const APP_VERSION = 'v6';
 const withTimeout = (promise,ms,label) => Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error(label)),ms))]);
 function step(text) { $('guide').textContent=text; note(text); }
 function debug(entry) {
@@ -142,6 +142,12 @@ function notification(s, value, uuid) {
     })();
   }
   for (const e of parsed.events) {
+    if (s.finalizedForSession && e.kind==='weight' && e.weight_kg<2) {
+      // Stepped off while the link stays up: arm for the next weighing.
+      s.finalizedForSession=false; s.lastStableWeight=null; clearTimeout(s.fallbackTimer); s.fallbackTimer=null;
+      $('guide').textContent='可以下一次称重了：赤脚站上去';
+      continue;
+    }
     if (s.finalizedForSession) break;
     if (e.kind==='weight' && e.weight_kg>0) {
       $('weight').textContent=String(e.weight_kg);
@@ -171,14 +177,16 @@ async function connect(scanAll, knownDevice=null, auto=false) {
     s.onDisconnect=()=>disconnected(s);
     s.device.addEventListener('gattserverdisconnected',s.onDisconnect);
     let server;
+    const deadline=Date.now()+45000;
     for (let attempt=1; ; attempt++) {
-      try { server=await withTimeout(s.device.gatt.connect(),auto?6000:15000,'连接秤超时'); break; }
+      try { server=await withTimeout(s.device.gatt.connect(),auto?6000:8000,'连接秤超时'); break; }
       catch(e) {
         if (auto) throw e;
         debug({step:'连接失败',attempt,error:e.message});
         try { s.device.gatt.disconnect(); } catch { /* Already closed. */ }
-        if (attempt>=2 || session!==s) throw Error(e.message+'：请彻底关闭阿福 App（后台也划掉），踩亮秤后立刻重试');
-        step('第一次没连上，自动重试…');
+        if (Date.now()>deadline || session!==s) throw Error(e.message+'：请彻底关闭阿福 App（后台也划掉），踩一下秤再点连接');
+        step('还没连上，继续重试（第 '+(attempt+1)+' 次）…上次的连接可能还没释放，踩一下秤能加快');
+        await new Promise(r=>setTimeout(r,1000));
       }
     }
     if (auto) { rawFrames=[]; debug({step:'自动连上秤',name:s.device.name||''}); }
@@ -223,9 +231,9 @@ async function connect(scanAll, knownDevice=null, auto=false) {
   }
 }
 // Auto-connect: after the scale is picked once, keep trying it whenever the page is visible.
-let autoDevice=null, autoTimer=null, watching=false;
+let autoDevice=null, autoTimer=null, watching=false, autoPaused=false;
 function showWaiting() {
-  if (!autoDevice || session) return;
+  if (!autoDevice || session || autoPaused) return;
   $('ble').textContent='自动等待秤'; $('guide').textContent='已记住秤：直接赤脚站上去，秤一亮就会自动连接';
 }
 function remember(device) {
@@ -240,6 +248,7 @@ function remember(device) {
 function autoLoop() {
   clearTimeout(autoTimer);
   autoTimer=setTimeout(async()=>{
+    if (autoPaused) return;
     if (autoDevice && !session && document.visibilityState==='visible') await connect(false,autoDevice,true);
     autoLoop();
   },watching?5000:1500);
@@ -251,11 +260,25 @@ async function restoreRememberedScale() {
     if (known) { remember(known); showWaiting(); }
   } catch { /* Permission backend unavailable: manual connect once per page load. */ }
 }
+(function importFromLink() {
+  const m=(globalThis.location?.hash||'').match(/^#cfg=([A-Za-z0-9_-]+)$/);
+  if (!m) return;
+  try {
+    const raw=atob(m[1].replace(/-/g,'+').replace(/_/g,'/'));
+    const values=JSON.parse(new TextDecoder().decode(Uint8Array.from(raw,c=>c.charCodeAt(0))));
+    const picked=Object.fromEntries(cfgFields.filter(k=>['string','number'].includes(typeof values[k])).map(k=>[k,String(values[k])]));
+    if (picked.owner && picked.repo && picked.token) { config={...config,...picked}; localStorage.setItem(CONFIG,JSON.stringify(config)); note('已从专属链接自动导入配置'); }
+  } catch { note('专属链接里的配置无效'); }
+  history.replaceState(null,'',location.pathname+location.search);
+})();
 fill(config); drawMetrics(); renderHistory(); void restoreRememberedScale();
 $('unsupported').hidden=Boolean(navigator.bluetooth);
 $('connect').disabled=$('scan').disabled=!navigator.bluetooth;
-$('connect').onclick=()=>connect(false); $('scan').onclick=()=>connect(true);
-$('disconnect').onclick=()=>session?.device.gatt.disconnect();
+$('connect').onclick=()=>{ autoPaused=false; return connect(false); }; $('scan').onclick=()=>connect(true);
+$('disconnect').onclick=()=>{ autoPaused=true; clearTimeout(autoTimer); session?.device.gatt.disconnect(); $('guide').textContent='已断开，需要时再点连接'; };
+// Release the link when the page goes away, otherwise the scale stays "occupied" and the reopened page cannot connect.
+window.addEventListener('pagehide',()=>{ try { session?.device.gatt.disconnect(); } catch { /* Closed. */ } });
+document.addEventListener?.('visibilitychange',()=>{ if (document.visibilityState==='visible' && autoDevice && !session && !autoPaused) { clearTimeout(autoTimer); void connect(false,autoDevice,true).finally(autoLoop); } });
 $('sync').onclick=syncPendingRecords;
 $('form').onsubmit=e=>{
   e.preventDefault(); const values=formData();
