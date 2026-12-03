@@ -1,6 +1,7 @@
 import {SERVICE_UUID, WRITE_UUID, NOTIFY_UUID, DEVICE_INFO_SERVICE_UUID, Scale27Protocol,
   bytesToHex, normalizeImpedances, encodeTimeAndUserInfo27} from './protocol.js';
 import {estimateBodyComposition} from './bodycomp.js';
+import {APP_VERSION, setPwaBusy} from './pwa-update.js';
 import {formatChinaParts, testGiteeConnection, prepareUpload, sanitizeErrorMessage} from './gitee.js';
 
 const $ = id => document.getElementById(id);
@@ -18,7 +19,6 @@ let session = null, syncing = false, rawFrames = [];
 const PROBE_SERVICES = [0x181b,0x181d,0x1910,0xfee7,0xffe0,0xfff0,0xffa0,0xffc0,0xffd0,0xff00,0xfe95,0xfeb3,0xfef0,0xfce0,0xffcc,
   0xae00,0x1800,0x1801,0x180f,'0000fe00-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
 const PROPS = {read:1,write:1,writeWithoutResponse:1,notify:1,indicate:1};
-const APP_VERSION = 'v10';
 const withTimeout = (promise,ms,label) => Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error(label)),ms))]);
 function step(text) { $('guide').textContent=text; note(text); }
 function debug(entry) {
@@ -107,6 +107,7 @@ function finish(s, weight=s.lastStableWeight, adcs=[], impedances=[]) {
   try {
     saveRecord(weight,adcs,impedances,s.user,s.device.name || 'AFU-WL');
     s.finalizedForSession=true;
+    setPwaBusy(false);
   } catch { note('记录保存失败，请检查浏览器存储空间或导出已有记录。'); }
 }
 function disconnected(s) {
@@ -115,6 +116,7 @@ function disconnected(s) {
   s.device?.removeEventListener('gattserverdisconnected',s.onDisconnect);
   clearTimeout(s.fallbackTimer);
   finish(s); session=null;
+  setPwaBusy(false);
   $('ble').textContent='蓝牙未连接'; $('disconnect').hidden=true;
   $('connect').disabled=$('scan').disabled=!navigator.bluetooth;
   if (s.auto && !s.connected) return;
@@ -154,6 +156,7 @@ function notification(s, value, uuid) {
     }
     if (s.finalizedForSession) break;
     if (e.kind==='weight' && e.weight_kg>0) {
+      setPwaBusy(true);
       $('weight').textContent=String(e.weight_kg);
       if (e.stable) {
         s.lastStableWeight=e.weight_kg;
@@ -173,6 +176,7 @@ async function connect(scanAll, knownDevice=null, auto=false) {
   const s={protocol:new Scale27Protocol(),wroteProfile:false,lastStableWeight:null,finalizedForSession:false,
     fallbackTimer:null,user:profile(config),auto};
   session=s;
+  setPwaBusy(true);
   $('connect').disabled=$('scan').disabled=true;
   try {
     if (!auto) { rawFrames=[]; $('log').textContent='等待蓝牙报文'; }
@@ -267,14 +271,17 @@ async function restoreRememberedScale() {
 }
 (function importFromLink() {
   const m=(globalThis.location?.hash||'').match(/^#cfg=([A-Za-z0-9_-]+)$/);
-  if (!m) return;
+  if (!m || history.state?.afuLinkImported) return;
   try {
     const raw=atob(m[1].replace(/-/g,'+').replace(/_/g,'/'));
     const values=JSON.parse(new TextDecoder().decode(Uint8Array.from(raw,c=>c.charCodeAt(0))));
     const picked=Object.fromEntries(cfgFields.filter(k=>['string','number'].includes(typeof values[k])).map(k=>[k,String(values[k])]));
-    if (picked.owner && picked.repo && picked.token) { config={...config,...picked}; localStorage.setItem(CONFIG,JSON.stringify(config)); note('已从专属链接自动导入配置'); }
+    if (picked.owner && picked.repo && picked.token) {
+      config={...config,...picked}; localStorage.setItem(CONFIG,JSON.stringify(config));
+      history.replaceState({...history.state, afuLinkImported:true}, '');
+      note('已从专属链接自动导入配置');
+    }
   } catch { note('专属链接里的配置无效'); }
-  history.replaceState(null,'',location.pathname+location.search);
 })();
 fill(config); drawMetrics(); renderHistory(); void restoreRememberedScale();
 $('unsupported').hidden=Boolean(navigator.bluetooth);
@@ -324,11 +331,5 @@ $('export').onclick=()=>{
 };
 window.addEventListener('online',()=>{if(configured()) void syncPendingRecords();});
 window.addEventListener('storage',ev=>{if(ev.key===RECORDS) renderHistory();});
-if ('serviceWorker' in navigator) {
-  const hadController=Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{ if (hadController) location.reload(); });
-  navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>note('离线缓存未就绪，请联网重新打开'));
-}
 $('log').textContent='等待蓝牙报文（网页版本 '+APP_VERSION+'）';
-$('version').textContent='网页版本 '+APP_VERSION;
 if (configured() && navigator.onLine && records().some(x=>x.status!=='synced')) void syncPendingRecords();

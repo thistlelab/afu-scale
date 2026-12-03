@@ -1,4 +1,5 @@
 import { buildFrame, CMD, GAP_MS, parseFrames, READ, sampleWindow, toGrams, WRITE } from './dot-protocol.js';
+import {setPwaBusy} from './pwa-update.js';
 
 const $ = id => document.getElementById(id);
 const recordsKey = 'timemore_dot_food_records_v1';
@@ -137,6 +138,7 @@ $('tare').onclick = async () => {
 function end(s, message, retry) {
   if (s !== session) return;
   session = null;
+  setPwaBusy(false);
   clearInterval(s.keepalive);
   clearTimeout(s.ackTimer);
   resetWeight(s, '等待读数');
@@ -167,6 +169,7 @@ async function heartbeat(s) {
 async function connect(device) {
   const s = { device, queue: Promise.resolve(), samples: [], rest: new Uint8Array(), unit: null, taring: false };
   session = s;
+  setPwaBusy(true);
   const fail = e => end(s, '连接失败：' + e.message, true);
   s.onDrop = () => end(s, '秤已断线', true);
   s.onValue = e => receive(s, e.target.value);
@@ -212,6 +215,7 @@ async function connect(device) {
 }
 
 $('connect').onclick = async () => {
+  setPwaBusy(true);
   $('connect').disabled = true;
   try {
     selected = await navigator.bluetooth.requestDevice({
@@ -219,6 +223,7 @@ $('connect').onclick = async () => {
     });
     await connect(selected);
   } catch (e) {
+    setPwaBusy(false);
     $('connection').textContent = e.name === 'NotFoundError' ? '未选择秤，可重新连接' : '无法选择设备：' + e.message;
     $('connect').disabled = false;
   }
@@ -242,5 +247,3 @@ if (!navigator.bluetooth) {
   $('connect').disabled = true;
   $('connection').textContent = '请在安卓 Chrome 中通过 HTTPS 打开';
 }
-if ('serviceWorker' in navigator)
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
