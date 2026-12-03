@@ -1,1 +1,18 @@
-{"name":"阿福体脂秤直连","short_name":"阿福秤","lang":"zh-CN","start_url":"./index.html","scope":"./","display":"standalone","theme_color":"#0f766e","background_color":"#f4f7f7","icons":[{"src":"./icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{
+  "name": "凛 · 健康小助手",
+  "short_name": "凛",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#F2F3F5",
+  "background_color": "#F2F3F5",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

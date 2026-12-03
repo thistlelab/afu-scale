@@ -1,5 +1,9 @@
-const CACHE_NAME = 'afu-scale-pwa-v13';
-const SHELL = ['./','./index.html','./styles.css','./app.js','./protocol.js','./bodycomp.js','./gitee.js','./manifest.json','./icon.svg','./food.html','./food.css','./dot-protocol.js','./food.js','./food-events.js','./tape.html','./tape.js','./pwa-update.js'];
+const CACHE_NAME = 'afu-scale-pwa-v14';
+const SHELL = [
+  './index.html', './app.js', './settings.html', './settings.js', './food.html', './food.js',
+  './food-events.js', './food-sync.js', './tape.html', './tape.js', './app.css', './dot-protocol.js',
+  './protocol.js', './bodycomp.js', './gitee.js', './pwa-update.js', './manifest.json', './icon.svg'
+];
 self.addEventListener('install', event => event.waitUntil((async()=>{
   const files = SHELL.map(path => new Request(new URL(path, self.location.href), {cache: 'reload'}));
   await (await caches.open(CACHE_NAME)).addAll(files);

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v13';
+export const APP_VERSION = 'v14';
 const footer = document.getElementById('version');
 if (footer) footer.textContent = '网页版本 ' + APP_VERSION;
 
@@ -29,7 +29,7 @@ if ('serviceWorker' in navigator) {
     if (window.__pwaBusy && !banner) {
       banner = document.createElement('button');
       banner.type = 'button';
-      banner.className = 'primary pwa-update';
+      banner.className = 'pwa-update';
       banner.textContent = '有新版本，点此刷新';
       banner.onclick = () => {
         if (window.__pwaBusy) banner.textContent = '蓝牙使用中，结束后自动刷新';

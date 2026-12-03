@@ -1,34 +1,40 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#0f766e"><link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./styles.css">
-  <title>软尺测体脂</title>
-  <style>main{max-width:36rem}h1{margin:.4em 0}.big{font-size:2rem;font-weight:700}ol.tips{padding-left:1.2em;margin:.4em 0}</style>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#F2F3F5">
+  <link rel="icon" href="./icon.svg"><link rel="manifest" href="./manifest.json"><link rel="stylesheet" href="./app.css">
+  <style>
+    .fields2 .field { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; column-gap:4px; min-width:0 }
+    .field > span { grid-column:1/-1 }
+    .field input { min-width:0 }
+    .field input::placeholder { font-size:clamp(14px,4vw,18px) }
+  </style>
+  <title></title>
 </head>
-<body><main>
-  <a class="hint" href="./index.html">返回体重秤</a>
-  <h1>软尺测体脂</h1>
-  <section class="card">
-    <p class="hint">美国海军围度法。和体脂秤原理完全不同，两个数接近就说明比较可信。</p>
-    <ol class="tips hint">
-      <li>早上空腹、上完厕所后量，每次同一时间。</li>
-      <li>腰围：男性量肚脐那一圈；女性量腰最细处。正常呼气后量，别吸肚子。</li>
-      <li>脖子：喉结正下方，软尺略向前下斜。</li>
-      <li>女性还要量臀围：臀部最宽处。</li>
-      <li>软尺贴皮肤、不勒肉，量两次取平均。</li>
-    </ol>
-    <form id="form"><div class="fields">
-      <label>腰围 (cm)<input id="waist" type="number" inputmode="decimal" step="0.1" min="30" max="250" required></label>
-      <label>脖子围 (cm)<input id="neck" type="number" inputmode="decimal" step="0.1" min="20" max="80" required></label>
-      <label id="hipRow" hidden>臀围 (cm)<input id="hip" type="number" inputmode="decimal" step="0.1" min="40" max="250"></label>
-    </div>
-    <p id="profile" class="hint"></p>
-    <div class="actions"><button class="primary" id="save">计算并保存</button></div></form>
-    <p class="big" id="result">—</p>
-    <p id="compare" class="hint"></p>
-    <p id="notice" role="status" aria-live="polite"></p>
-  </section>
-  <section class="card"><h2>软尺记录</h2><div id="history"></div></section>
-  <footer id="version" class="hint"></footer>
-</main><script type="module" src="./pwa-update.js"></script><script type="module" src="./tape.js"></script></body></html>
+<body><div class="app">
+  <header class="appbar"><h1 data-copy="tape"></h1><span class="device" data-copy="method"></span></header>
+  <main class="screen has-cta">
+    <section class="result"><span id="resultDate"></span><b id="result"></b><p id="compare"></p></section>
+    <form class="card" id="form">
+      <div class="fields2">
+        <label class="field"><span data-copy="waist"></span><input id="waist" type="number" inputmode="decimal" step="0.1" min="30" max="250" required><em data-copy="cm"></em></label>
+        <label class="field"><span data-copy="neck"></span><input id="neck" type="number" inputmode="decimal" step="0.1" min="20" max="80" required><em data-copy="cm"></em></label>
+        <label class="field" id="hipRow" style="grid-column:1/-1" hidden><span data-copy="hip"></span><input id="hip" type="number" inputmode="decimal" step="0.1" min="40" max="250"><em data-copy="cm"></em></label>
+      </div>
+      <details class="how"><summary><span data-copy="how"></span><b data-copy="instructions"></b></summary><ol class="tips" id="tips"></ol></details>
+    </form>
+    <p id="profile" class="status warn" hidden><span data-copy="needProfile"></span><a href="./settings.html" data-copy="goSettings"></a></p>
+    <h2 class="sec" data-copy="history"></h2><div class="list" id="history"></div>
+    <footer class="empty" id="version"></footer>
+  </main>
+  <div class="cta"><button class="btn-primary" id="save" type="submit" form="form" data-copy="save"></button></div>
+  <nav class="tabbar">
+    <a class="tab" href="./food.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M9 7c0-2 2-2 2-4M14 7c0-2 2-2 2-4"/></svg><span data-copy="food"></span></a>
+    <a class="tab" href="./index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 9a4 4 0 0 1 6 0M12 9l1.5-1.5"/></svg><span data-copy="scale"></span></a>
+    <a class="tab on" href="./tape.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="11" r="7"/><circle cx="10" cy="11" r="2"/><path d="M17 11v7h4"/></svg><span data-copy="tape"></span></a>
+    <a class="tab" href="./settings.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg><span data-copy="settings"></span></a>
+  </nav>
+</div>
+<div class="toast" id="toast" role="status" hidden><i class="ic" id="toastIcon" aria-hidden="true"></i><div><span id="notice"></span><small id="syncState"></small></div></div>
+<script type="module" src="./pwa-update.js"></script><script type="module" src="./tape.js"></script></body></html>
