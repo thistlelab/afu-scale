@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0f766e"><link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./styles.css">
+  <title>软尺测体脂</title>
+  <style>main{max-width:36rem}h1{margin:.4em 0}.big{font-size:2rem;font-weight:700}ol.tips{padding-left:1.2em;margin:.4em 0}</style>
+</head>
+<body><main>
+  <a class="hint" href="./index.html">返回体重秤</a>
+  <h1>软尺测体脂</h1>
+  <section class="card">
+    <p class="hint">美国海军围度法。和体脂秤原理完全不同，两个数接近就说明比较可信。</p>
+    <ol class="tips hint">
+      <li>早上空腹、上完厕所后量，每次同一时间。</li>
+      <li>腰围：男性量肚脐那一圈；女性量腰最细处。正常呼气后量，别吸肚子。</li>
+      <li>脖子：喉结正下方，软尺略向前下斜。</li>
+      <li>女性还要量臀围：臀部最宽处。</li>
+      <li>软尺贴皮肤、不勒肉，量两次取平均。</li>
+    </ol>
+    <form id="form"><div class="fields">
+      <label>腰围 (cm)<input id="waist" type="number" inputmode="decimal" step="0.1" min="30" max="250" required></label>
+      <label>脖子围 (cm)<input id="neck" type="number" inputmode="decimal" step="0.1" min="20" max="80" required></label>
+      <label id="hipRow" hidden>臀围 (cm)<input id="hip" type="number" inputmode="decimal" step="0.1" min="40" max="250"></label>
+    </div>
+    <p id="profile" class="hint"></p>
+    <div class="actions"><button class="primary" id="save">计算并保存</button></div></form>
+    <p class="big" id="result">—</p>
+    <p id="compare" class="hint"></p>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </section>
+  <section class="card"><h2>软尺记录</h2><div id="history"></div></section>
+</main><script type="module" src="./tape.js"></script></body></html>

@@ -50,3 +50,20 @@ export function estimateBodyComposition({weightKg:w, heightCm:h, age, sex, imped
   }
   return result;
 }
+
+// US Navy circumference method (Hodgdon & Beckett 1984, metric form). Women also need hip girth.
+export function navyBodyFat({sex, heightCm:h, waistCm:waist, neckCm:neck, hipCm:hip}) {
+  const male = ['male','m','man','男','1'].includes(String(sex).trim().toLowerCase());
+  const female = ['female','f','woman','女','0'].includes(String(sex).trim().toLowerCase());
+  const valid = v => Number.isFinite(v) && v > 0;
+  if (!valid(h) || !valid(waist) || !valid(neck)) return null;
+  let bf;
+  if (male) {
+    if (waist <= neck) return null;
+    bf = 495/(1.0324 - .19077*Math.log10(waist-neck) + .15456*Math.log10(h)) - 450;
+  } else if (female) {
+    if (!valid(hip) || waist+hip <= neck) return null;
+    bf = 495/(1.29579 - .35004*Math.log10(waist+hip-neck) + .22100*Math.log10(h)) - 450;
+  } else return null;
+  return Number.isFinite(bf) && bf > 0 && bf < 75 ? rounded(bf,10) : null;
+}

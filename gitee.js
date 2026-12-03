@@ -16,6 +16,9 @@ export function buildRecordPath(record) {
   if (!/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(record.record_id)) throw Error('记录 ID 无效');
   return `records/${YYYY}-${MM}/afu-scale-${YYYY}${MM}${DD}-${HH}${mm}${ss}-${record.record_id.slice(0,8)}.json`;
 }
+export function buildTapePath(record) {
+  return buildRecordPath(record).replace(/^records\//,'tape/').replace('/afu-scale-','/afu-tape-');
+}
 export function sanitizeErrorMessage(msg, token) {
   let text = String(msg);
   if (token) for (const s of [encodeURIComponent(token),token]) text = text.split(s).join('***');
@@ -42,16 +45,16 @@ export async function testGiteeConnection(config, fetchImpl=fetch) {
   } catch(e) { return {ok:false,...empty,status,error:sanitizeErrorMessage(e.message,config.token)}; }
 }
 // One metadata read per batch. The returned closure is bound to that exact verified destination.
-export async function prepareUpload(config, fetchImpl=fetch) {
+export async function prepareUpload(config, fetchImpl=fetch, pathFor=buildRecordPath) {
   const dest = {...config};
   const check = await testGiteeConnection(dest,fetchImpl);
   if (!check.ok || (!check.isPrivate && dest.allowPublicRepo !== true)) throw Error(check.error || check.warning);
   return async record => {
     try {
-      const path = buildRecordPath(record), url = endpoint(dest)+'/contents/'+path;
+      const path = pathFor(record), url = endpoint(dest)+'/contents/'+path;
       const branch = dest.branch || 'master', token = dest.token;
       const res = await fetchImpl(url, {...options,method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8'},
-        body:JSON.stringify({access_token:token,content:utf8ToBase64(JSON.stringify(record,null,2)),message:'scale: '+record.measured_at,branch})});
+        body:JSON.stringify({access_token:token,content:utf8ToBase64(JSON.stringify(record,null,2)),message:(record.kind==='tape'?'tape: ':'scale: ')+record.measured_at,branch})});
       if (res.ok) return {ok:true,path,alreadyExisted:false};
       if ([400,422].includes(res.status)) {
         const existing = await fetchImpl(url+'?access_token='+enc(token)+'&ref='+enc(branch),options);
