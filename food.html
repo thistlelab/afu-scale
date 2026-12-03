@@ -3,27 +3,35 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0f766e"><link rel="stylesheet" href="./styles.css">
-  <title>TIMEMORE Dot 食物秤</title>
+  <title></title>
   <style>
-    main{max-width:36rem}h1{margin:.4em 0}.actions button{flex:1;font-size:1.1rem}
+    main{max-width:36rem}h1{margin:.4em 0}.actions button{flex:1}
     #state{font-weight:650}#state[data-stable="true"]{color:#0f766e}
     ol{list-style:none;padding:0;margin:.7em 0 0}footer{margin:1em 0}
+    #active .history-row,#done .history-row{display:block}#labels button{flex:none}.history-row small{display:block}
   </style>
 </head>
 <body><main>
-  <a class="hint" href="./index.html">返回体重秤</a>
-  <h1>TIMEMORE Dot 食物秤</h1>
-  <section class="card weigh" aria-label="实时称重">
-    <div class="section-title"><span id="connection" role="status">蓝牙未连接</span><span id="battery">电量 —</span></div>
-    <div class="readout"><strong id="weight">—</strong> g</div>
-    <p id="state">等待读数</p>
-    <div class="actions"><button class="primary" id="connect">连接秤</button><button id="disconnect" hidden>断开连接</button></div>
-    <div class="actions"><button id="tare" disabled>去皮</button><button id="save" disabled>记一下</button></div>
-    <p id="feedback" role="status"></p>
+  <a class="hint" href="./index.html" data-copy="back"></a>
+  <h1 id="food-title" data-copy="title"></h1>
+  <section class="card weigh" aria-labelledby="food-title">
+    <div class="section-title"><span id="connection" role="status" data-copy="offline"></span><span id="battery" data-copy="noBattery"></span></div>
+    <button id="reconnect" data-copy="reconnect" hidden></button>
+    <div class="readout"><strong id="weight" data-copy="dash"></strong> <span data-copy="unit"></span></div>
+    <p id="state" data-copy="waiting"></p>
+    <div class="actions"><button class="primary" id="connect" data-copy="connect"></button><button id="disconnect" hidden data-copy="disconnect"></button><button id="tare" disabled data-copy="tare"></button></div>
+    <label><span data-copy="label"></span><input id="label" maxlength="20" aria-describedby="labelHint"></label>
+    <p class="hint" id="labelHint" data-copy="labelHint" hidden></p>
+    <div class="actions" id="labels"></div>
+    <div class="actions"><button id="before" class="primary" disabled data-copy="before"></button><button id="save" disabled data-copy="single"></button></div>
+    <p class="hint" data-copy="netHint"></p><p class="hint" data-copy="weighHint"></p><p id="feedback" role="status"></p>
   </section>
-  <section class="card"><h2>本机记录</h2><p class="hint">仅保存在此浏览器。</p><ol id="history"></ol></section>
-  <details class="card" id="debug"><summary>蓝牙调试日志</summary>
-    <button id="copy">复制调试日志</button><pre id="log">等待蓝牙报文</pre><p id="copied" role="status"></p>
+  <section class="card"><h2 data-copy="activeTitle"></h2><ol id="active"></ol></section>
+  <section class="card"><h2 data-copy="doneTitle"></h2><ol id="done"></ol></section>
+  <section class="card"><h2 data-copy="historyTitle"></h2><p id="syncNotice" class="hint" role="status"></p><ol id="history"></ol></section>
+  <details class="card" id="legacyBox" hidden><summary data-copy="legacyTitle"></summary><ol id="legacy"></ol></details>
+  <details class="card" id="debug"><summary data-copy="debug"></summary>
+    <button id="copy" data-copy="copy"></button><pre id="log" data-copy="waitFrames"></pre><p id="copied" role="status"></p>
   </details>
-  <footer class="hint">用这个页面时请先关掉泰摩 App（秤只能连一台）。<p id="version"></p></footer>
+  <footer class="hint"><span data-copy="footer"></span><p id="version"></p></footer>
 </main><script type="module" src="./pwa-update.js"></script><script type="module" src="./food.js"></script></body></html>

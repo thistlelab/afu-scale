@@ -19,6 +19,12 @@ export function buildRecordPath(record) {
 export function buildTapePath(record) {
   return buildRecordPath(record).replace(/^records\//,'tape/').replace('/afu-scale-','/afu-tape-');
 }
+export function buildFoodPath(record) {
+  const {YYYY,MM,DD,HH,mm,ss} = formatChinaParts(Date.parse(record.measured_at));
+  if (!/^afu-food-\d{8}-\d{6}-[A-Za-z0-9_-]{1,8}$/.test(record.id) ||
+      !record.id.startsWith(`afu-food-${YYYY}${MM}${DD}-${HH}${mm}${ss}-`)) throw Error('食物记录 ID 无效');
+  return `food/${YYYY}-${MM}/${record.id}.json`;
+}
 export function sanitizeErrorMessage(msg, token) {
   let text = String(msg);
   if (token) for (const s of [encodeURIComponent(token),token]) text = text.split(s).join('***');
@@ -54,12 +60,18 @@ export async function prepareUpload(config, fetchImpl=fetch, pathFor=buildRecord
       const path = pathFor(record), url = endpoint(dest)+'/contents/'+path;
       const branch = dest.branch || 'master', token = dest.token;
       const res = await fetchImpl(url, {...options,method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8'},
-        body:JSON.stringify({access_token:token,content:utf8ToBase64(JSON.stringify(record,null,2)),message:(record.kind==='tape'?'tape: ':'scale: ')+record.measured_at,branch})});
+        body:JSON.stringify({access_token:token,content:utf8ToBase64(JSON.stringify(record,null,2)),
+          message:(record.kind === 'food' ? 'food: ' : record.kind === 'tape' ? 'tape: ' : 'scale: ')+record.measured_at,branch})});
       if (res.ok) return {ok:true,path,alreadyExisted:false};
       if ([400,422].includes(res.status)) {
         const existing = await fetchImpl(url+'?access_token='+enc(token)+'&ref='+enc(branch),options);
-        if (existing.ok && JSON.parse(base64ToUtf8((await existing.json()).content)).record_id === record.record_id)
-          return {ok:true,path,alreadyExisted:true};
+        if (existing.ok) {
+          const prior = JSON.parse(base64ToUtf8((await existing.json()).content));
+          const same = record.kind === 'food'
+            ? Object.keys(record).every(k => prior[k] === record[k]) && Object.keys(prior).length === Object.keys(record).length
+            : prior.record_id === record.record_id;
+          if (same) return {ok:true,path,alreadyExisted:true};
+        }
         throw Error('同名记录冲突，请核对仓库记录');
       }
       throw Error('上传失败 HTTP '+res.status);
