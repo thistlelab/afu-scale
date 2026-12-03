@@ -11,9 +11,11 @@ export function estimateBodyComposition({weightKg:w, heightCm:h, age, sex, imped
   if (bmi === null || !Number.isFinite(age) || age <= 0) return null;
   const male = ['male','m','man','男','1'].includes(String(sex).trim().toLowerCase());
   const r = impedances.map(Number).find(v => v >= 100 && v <= 1500) ?? null;
-  let base, model;
+  // Segal equations are fatness-specific; pick one from the impedance-free BMI estimate,
+  // because the lean equation itself underestimates fat in heavier people.
+  const bmiFat = 1.2*bmi + 0.23*age - (male ? 10.8 : 0) - 5.4;
+  let base = bmiFat, model;
   if (r === null) {
-    base = 1.2*bmi + 0.23*age - (male ? 10.8 : 0) - 5.4;
     model = 'deurenberg_bmi_fallback';
   } else {
     const h2 = h*h;
@@ -21,14 +23,14 @@ export function estimateBodyComposition({weightKg:w, heightCm:h, age, sex, imped
     if (male) {
       ffm = 9.33285 + .00066360*h2 - .02117*r + .62854*w - .12380*age;
       model = 'segal_3a_male_lt20';
-      if (100*(w-ffm)/w >= 20) {
+      if (bmiFat >= 20) {
         ffm = 14.52435 + .00088580*h2 - .02999*r + .42688*w - .07002*age;
         model = 'segal_3b_male_ge20';
       }
     } else {
       ffm = 10.43485 + .00064602*h2 - .01397*r + .42087*w;
       model = 'segal_3c_female_lt30';
-      if (100*(w-ffm)/w >= 30) {
+      if (bmiFat >= 30) {
         ffm = 9.37938 + .00091186*h2 - .01466*r + .29990*w - .07012*age;
         model = 'segal_3d_female_ge30';
       }
