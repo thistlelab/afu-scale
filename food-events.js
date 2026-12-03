@@ -30,14 +30,18 @@ export function recentLabels(events) {
 
 export function makeFoodEvent(events, {event, grams, pairId, reweigh = false, ateAll = false, label = ''}, now = Date.now()) {
   const {groups, active, done} = foodGroups(events, now);
-  let target;
+  let target, single;
   if (event === 'after') {
     target = (reweigh ? done : active).find(g => g.before.pair_id === pairId);
     if (!target) return {};
     if (reweigh) ateAll = target.after.ate_all;
   } else if (event === 'void') {
     target = groups.get(pairId);
-    if (!target || target.status === 'void') return {};
+    if (!target) {
+      // Singles have no pair. Their void references the immutable single event ID.
+      single = events.find(r => r.event === 'single' && r.id === pairId);
+      if (!single || events.some(r => r.event === 'void' && r.pair_id === pairId)) return {};
+    } else if (target.status === 'void') return {};
   } else if (!['before', 'single'].includes(event)) return {};
 
   const weight = event === 'void' ? null : Math.round(grams * 10) / 10;
@@ -54,9 +58,9 @@ export function makeFoodEvent(events, {event, grams, pairId, reweigh = false, at
   const {YYYY, MM, DD, HH, mm, ss, iso} = formatChinaParts(now);
   const key = `${YYYY}${MM}${DD}-${HH}${mm}${ss}-${crypto.randomUUID().slice(0,8)}`;
   const record = {schema_version:1, kind:'food', id:'afu-food-' + key, measured_at:iso, event,
-    pair_id:event === 'before' ? 'p-' + key : target?.before.pair_id ?? null,
+    pair_id:event === 'before' ? 'p-' + key : target?.before.pair_id ?? single?.id ?? null,
     grams:weight, ate_all:event === 'after' && ateAll,
-    label:target?.before.label ?? Array.from(label.trim()).slice(0,20).join(''),
+    label:target?.before.label ?? single?.label ?? Array.from(label.trim()).slice(0,20).join(''),
     device:'TIMEMORE_Dot', simulated:false};
-  return {record, before:target?.before};
+  return {record, before:target?.before, single};
 }

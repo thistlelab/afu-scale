@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v12';
+export const APP_VERSION = 'v13';
 const footer = document.getElementById('version');
 if (footer) footer.textContent = '网页版本 ' + APP_VERSION;
 

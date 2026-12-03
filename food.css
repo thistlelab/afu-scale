@@ -1,0 +1,99 @@
+/* 食物秤正式页（v13）。沿用 styles.css 的青绿色系，只加本页样式。 */
+.food main{max-width:34rem;padding:12px 14px 48px}
+.food button{min-height:44px}
+
+/* 顶栏 */
+.topbar{display:flex;align-items:center;gap:10px;margin:2px 0 14px}
+.topbar h1{flex:1;font-size:1.25rem;text-align:center}
+.back{color:#0f766e;text-decoration:none;font-size:.95rem;min-width:5.2em}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;padding:4px 10px;border-radius:99px;
+  background:#eef2f2;color:#4c6563;min-width:5.2em;justify-content:flex-end;white-space:nowrap}
+.pill i,.steady i{width:8px;height:8px;border-radius:50%;background:#9fb2b0;display:inline-block}
+.pill.on{background:#e2f2ed;color:#205c52}.pill.on i{background:#16a34a}
+.pill.wait i{background:#e9a44c;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.25}}
+
+/* 断线横幅 */
+.banner{display:flex;justify-content:space-between;align-items:center;width:100%;gap:10px;margin:0 0 12px;
+  background:#fff4d9;border:1px solid #f1d9a0;color:#594315;border-radius:12px;padding:10px 14px;text-align:left;font-size:.9rem}
+.banner b{white-space:nowrap;color:#8a5a00}
+
+/* 秤盘 */
+.scale{background:linear-gradient(160deg,#0f766e,#115e59);color:#fff;border-radius:22px;padding:22px 18px 14px;
+  text-align:center;box-shadow:0 8px 24px #0f766e33;margin-bottom:14px}
+.reading{display:flex;justify-content:center;align-items:baseline;gap:6px}
+.reading strong{font-size:clamp(4.2rem,20vw,6.2rem);line-height:1;letter-spacing:-.05em;font-weight:700}
+.reading span{font-size:1.4rem;opacity:.8}
+.steady{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:.85rem;
+  background:#ffffff1f;padding:3px 12px;border-radius:99px}
+.steady i{background:#fde68a}.steady.ok i{background:#86efac}
+.scale-tools{display:flex;justify-content:center;gap:8px;margin-top:12px}
+.scale .ghost{background:transparent;color:#d9f2ee;border:1px solid #ffffff40}
+.scale .primary{background:#fff;color:#0f766e;border-color:#fff;width:100%;min-height:52px;font-size:1.05rem}
+.sm{min-height:34px!important;padding:4px 14px;font-size:.85rem;border-radius:99px}
+
+/* 记录区 */
+.compose{background:#fff;border:1px solid #dbe4e4;border-radius:18px;padding:16px;margin-bottom:18px}
+.name{border-radius:12px;padding:12px;min-height:48px;font-size:1rem}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+.chips:empty{display:none}
+.chips button{min-height:32px;padding:3px 12px;border-radius:99px;font-size:.85rem;background:#f4f7f7;border-color:#e3eaea;color:#205c52}
+.big{width:100%;min-height:56px!important;font-size:1.1rem;border-radius:14px}
+.text-btn{display:block;width:100%;margin-top:8px;border:0;background:none;color:#155e58;font-weight:600;padding:8px}
+.text-btn small{display:block;font-weight:400;color:#4c6563;font-size:.78rem}
+.tip{font-size:.8rem;color:#4c6563;margin-top:8px;padding-top:10px;border-top:1px dashed #dbe4e4}
+.label-hint{font-size:.8rem;color:#8a5a00;margin-top:6px}
+
+/* 分组标题 */
+.group{display:flex;align-items:center;gap:8px;font-size:.95rem;color:#4c6563;margin:4px 4px 8px;font-weight:650}
+.group span{background:#0f766e;color:#fff;border-radius:99px;font-size:.72rem;padding:1px 8px}
+.empty{color:#7a8f8d;font-size:.88rem;margin:0 4px 16px}
+
+/* 待称吃后卡片 */
+.pending{background:#fff;border:1px solid #dbe4e4;border-left:5px solid #0f766e;border-radius:16px;padding:14px 14px 6px;margin-bottom:10px}
+.p-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.p-head b{font-size:1.08rem}
+.elapsed{font-size:.8rem;color:#0f766e;background:#e2f2ed;padding:2px 9px;border-radius:99px;white-space:nowrap}
+.elapsed.long{color:#8a5a00;background:#fff4d9}
+.p-meta{font-size:.85rem;color:#4c6563;margin:4px 0 10px}
+.p-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.p-actions button{border-radius:12px;font-size:.92rem;padding:8px}
+.link-btn{display:block;margin:4px auto 0;border:0;background:none;color:#7a8f8d;font-size:.82rem;min-height:36px!important}
+
+/* 同步状态 */
+.sync{white-space:nowrap}
+.sync.ok{color:#15803d}.sync.ok::before{content:"✓ "}
+.sync.up{color:#4c6563}
+.sync.wait{color:#b45309;text-decoration:underline;cursor:pointer;background:none;border:0;padding:0;min-height:0!important;font:inherit}
+
+/* 完成提示 */
+.toast{background:#183b39;color:#fff;border-radius:12px;padding:11px 14px;font-size:.9rem;margin:0 0 16px}
+.toast:empty{display:none}
+.toast .sync.wait{color:#fcd34d}
+
+/* 今天称完的 */
+.done-list{background:#fff;border:1px solid #dbe4e4;border-radius:16px;padding:2px 14px;margin-bottom:18px}
+.done{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #edf2f2}
+.done:first-child{border-top:0}
+.done b{display:block;font-size:.98rem}
+.done small{display:block;color:#4c6563;font-size:.78rem;margin-top:2px}
+.done strong{font-size:1.45rem;color:#0f766e;letter-spacing:-.02em}
+.done strong span{font-size:.8rem;margin-left:2px;color:#4c6563;font-weight:500}
+.more{position:relative}
+.more summary{list-style:none;min-height:32px!important;padding:4px 10px;border:1px solid #dbe4e4;border-radius:99px;font-size:.8rem;color:#4c6563;font-weight:500}
+.more summary::-webkit-details-marker{display:none}
+.more[open]>summary{background:#f4f7f7}
+.more>button{position:absolute;right:0;z-index:2;white-space:nowrap;box-shadow:0 4px 14px #0002;min-height:40px;font-size:.88rem}
+.more>button:nth-of-type(1){top:38px}.more>button:nth-of-type(2){top:82px}
+.danger{color:#b91c1c!important;border-color:#f3c7c7!important}
+
+/* 折叠区与页脚 */
+.fold{background:#fff;border:1px solid #dbe4e4;border-radius:14px;padding:0 14px;margin-bottom:8px}
+.fold summary{font-size:.9rem;color:#4c6563;font-weight:600}
+.fold .history-row{font-size:.85rem}
+.foot{font-size:.78rem;color:#7a8f8d;text-align:center;margin-top:18px;line-height:1.7}
+
+.fold ol{list-style:none;margin:0;padding:0}
+.fold .history-row small{display:block}
+.done>div:first-child,.p-head b{min-width:0;overflow-wrap:anywhere}
+.done-list:has(>.empty){background:none;border:0;padding:0}
